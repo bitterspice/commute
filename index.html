@@ -305,7 +305,11 @@ async function fetchFlight(f) {
   if (r.status === 204 || r.status === 404) throw new Error("No flight found for that number and date");
   if (r.status === 401 || r.status === 403) throw new Error("AeroDataBox key rejected or not subscribed to the API");
   if (r.status === 429) throw new Error("API quota reached");
-  if (!r.ok) throw new Error("Flight API error " + r.status);
+  if (!r.ok) {
+    let body = "";
+    try { body = (await r.text()).replace(/\s+/g, " ").slice(0, 200); } catch (e) {}
+    throw new Error("Flight API error " + r.status + (body ? ": " + body : ""));
+  }
   const j = await r.json();
   const x = Array.isArray(j) ? j[0] : j;
   if (!x) throw new Error("No flight found for that number and date");
