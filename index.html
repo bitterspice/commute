@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Commute">
+<title>Commute Monitor: PDX · DEN · Cheyenne</title>
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #ffffff; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0;
+    --ok: #15803d; --ok-bg: #dcfce7; --warn: #b45309; --warn-bg: #fef3c7;
+    --bad: #b91c1c; --bad-bg: #fee2e2; --info: #1d4ed8; --info-bg: #dbeafe;
+    --done: #475569; --done-bg: #e2e8f0; --accent: #1d4ed8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1220; --card: #131c2e; --ink: #e8edf5; --muted: #94a3b8; --line: #243049;
+      --ok: #86efac; --ok-bg: #14532d; --warn: #fcd34d; --warn-bg: #5b3a05;
+      --bad: #fca5a5; --bad-bg: #5f1d1d; --info: #93c5fd; --info-bg: #1e3a8a;
+      --done: #cbd5e1; --done-bg: #334155; --accent: #60a5fa;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 16px; position: sticky; top: 0; z-index: 5;
+    background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 18px; margin: 0; }
+  header small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+  main { max-width: 960px; margin: 0 auto; padding: 12px 12px 48px; display: grid; gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .card h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; display: flex; justify-content: space-between; align-items: baseline; }
+  .card h2 span { font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 12px; }
+  button {
+    font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 10px; padding: 8px 12px; cursor: pointer;
+  }
+  button.primary { background: var(--accent); color: #fff; border-color: transparent; }
+  button.link { border: 0; background: none; color: var(--muted); padding: 4px 8px; font-size: 13px; }
+  input, select {
+    font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 10px; padding: 9px 10px; min-width: 0;
+  }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .grow { flex: 1 1 140px; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .ok { background: var(--ok-bg); color: var(--ok); }
+  .warn { background: var(--warn-bg); color: var(--warn); }
+  .bad { background: var(--bad-bg); color: var(--bad); }
+  .info { background: var(--info-bg); color: var(--info); }
+  .done { background: var(--done-bg); color: var(--done); }
+  .muted { color: var(--muted); }
+  .err { color: var(--bad); font-size: 14px; }
+  .big { font-size: 30px; font-weight: 700; line-height: 1.1; }
+  .banner { border-radius: 12px; padding: 10px 12px; font-size: 14px; border: 1px solid transparent; }
+  .banner b { display: block; }
+  .leave { border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  .leave .big { font-size: 26px; }
+  .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .metric { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .metric .lbl { font-size: 12px; color: var(--muted); }
+  .flight { border-top: 1px solid var(--line); padding: 12px 0; }
+  .flight:first-of-type { border-top: 0; padding-top: 0; }
+  .flight .top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .flight .route { font-size: 20px; font-weight: 700; }
+  .times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; font-size: 14px; }
+  .times div { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .times .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .wx-now { display: flex; align-items: center; gap: 12px; }
+  .wx-now .icon { font-size: 40px; line-height: 1; }
+  .days { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; }
+  .day { text-align: center; border: 1px solid var(--line); border-radius: 10px; padding: 8px 4px; font-size: 13px; }
+  .day .d { color: var(--muted); font-size: 12px; }
+  .day .ic { font-size: 20px; }
+  .weather { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  details summary { cursor: pointer; font-weight: 600; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Commute Monitor<small>PDX · DEN · Cheyenne</small></h1>
+  <button id="refreshAll" class="primary">Refresh</button>
+</header>
+
+<main>
+  <section id="alerts" style="display:grid;gap:8px"></section>
+
+  <section class="card" id="trafficCard">
+    <h2>Drive <span id="trafficUpdated"></span></h2>
+    <div id="leave"></div>
+    <div id="traffic" class="split"></div>
+    <div class="hint" style="margin-top:10px">
+      Road conditions: <a href="https://www.cotrip.org" target="_blank" rel="noopener">COtrip (Colorado)</a> ·
+      <a href="https://www.wyoroad.info" target="_blank" rel="noopener">WYDOT (Wyoming)</a>
+    </div>
+  </section>
+
+  <section class="card" id="flightsCard">
+    <h2>Flights <span id="flightsUpdated"></span></h2>
+    <form id="flightForm" class="row">
+      <input id="fNum" class="grow" placeholder="Flight number, e.g. UA1234" autocapitalize="characters" autocomplete="off" required>
+      <input id="fDate" type="date" required>
+      <button class="primary" type="submit">Add</button>
+    </form>
+    <div id="flightErr" class="err"></div>
+    <div id="flights" style="margin-top:12px"></div>
+  </section>
+
+  <section class="card" id="fareCard">
+    <h2>Airfare <span>buy-by tracker</span></h2>
+    <form id="tripForm">
+      <div class="row">
+        <div class="grow"><label for="tOut">Outbound flight</label><input id="tOut" placeholder="UA1234" autocapitalize="characters" autocomplete="off" style="width:100%"></div>
+        <div class="grow"><label for="tRet">Return flight</label><input id="tRet" placeholder="UA5678" autocapitalize="characters" autocomplete="off" style="width:100%"></div>
+      </div>
+      <div class="row">
+        <div class="grow"><label for="tOutDate">Depart</label><input id="tOutDate" type="date" required style="width:100%"></div>
+        <div class="grow"><label for="tRetDate">Return</label><input id="tRetDate" type="date" required style="width:100%"></div>
+        <div><label for="tFrom">From</label><select id="tFrom"><option>PDX</option><option>DEN</option></select></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" type="submit">Add trip</button>
+        <label for="tLead" style="margin:0 0 0 8px">Buy</label>
+        <input id="tLead" type="number" min="1" style="width:72px">
+        <span class="muted">days before departure</span>
+      </div>
+    </form>
+    <div id="tripErr" class="err"></div>
+    <div id="trips" style="margin-top:12px"></div>
+    <div class="hint">Fares aren't fetched automatically. Use the Google Flights link, then log the price you see. Google Flights also has a free price-tracking toggle if you want email alerts.</div>
+  </section>
+
+  <section class="card" id="parkingCard">
+    <h2>Off-airport parking <span>rates you enter</span></h2>
+    <div class="row" style="margin-bottom:10px">
+      <label for="pDays" style="margin:0">Trip length (days)</label>
+      <input id="pDays" type="number" min="1" style="width:80px">
+    </div>
+    <div id="parking" class="split"></div>
+    <div class="hint" style="margin-top:10px">
+      Neither lot publishes a rate feed, so prices change by date and can't be fetched automatically. Open the booking page, enter your dates and promo code, then type the final daily rate here to compare. Promo codes are seasonal and usually can't be combined with other discounts.
+    </div>
+  </section>
+
+  <section class="weather" id="weather"></section>
+
+  <details class="card" id="settings">
+    <summary>Settings &amp; API keys</summary>
+    <div class="hint" style="margin-top:8px">Keys are saved only in this browser on this device. Enter them once per device.</div>
+    <label for="sTomtom">TomTom API key (traffic)</label>
+    <input id="sTomtom" type="password" autocomplete="off" style="width:100%">
+    <label for="sRapid">RapidAPI key (AeroDataBox flight status)</label>
+    <input id="sRapid" type="password" autocomplete="off" style="width:100%">
+    <label for="sOrigin">Starting point (lat,lon). Default is downtown Cheyenne.</label>
+    <input id="sOrigin" style="width:100%">
+    <div class="row">
+      <div class="grow"><label for="sBuffer">Airport buffer before departure (min)</label><input id="sBuffer" type="number" min="0" style="width:100%"></div>
+      <div class="grow"><label for="sArrBuffer">Time to exit airport after landing (min)</label><input id="sArrBuffer" type="number" min="0" style="width:100%"></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="saveSettings">Save</button>
+      <span id="saveMsg" class="muted"></span>
+    </div>
+    <div class="hint" style="margin-top:14px">
+      Free keys: TomTom at developer.tomtom.com (Routing API), AeroDataBox via RapidAPI (search "AeroDataBox", subscribe to the Basic plan).
+      Flight status refreshes about every 15 min, traffic every 5 min, weather every 30 min, only while this page is open.
+      Check your AeroDataBox plan's monthly quota; each refresh uses one call per tracked flight.
+    </div>
+  </details>
+</main>
+
+<script>
+"use strict";
+const TZ = "America/Denver";
+const STORE_KEY = "commute.v1";
+const CITIES = [
+  { name: "Cheyenne", lat: 41.1400, lon: -104.8202 },
+  { name: "Denver (DIA)", lat: 39.8561, lon: -104.6732 }
+];
+const DIA = "39.8499,-104.6738";
+const EVERY = { traffic: 5 * 60e3, flights: 15 * 60e3, weather: 30 * 60e3 };
+
+/* ---------- state ---------- */
+let memStore = null;
+function defaults() {
+  return { tomtomKey: "", rapidKey: "", origin: "41.1400,-104.8202", buffer: 90, arrBuffer: 30, flights: [],
+           parking: { days: 4, lots: {} },
+           fares: { lead: 30, out: "", ret: "", from: "PDX", trips: [] } };
+}
+function loadState() {
+  try {
+    const s = localStorage.getItem(STORE_KEY);
+    if (s) return Object.assign(defaults(), JSON.parse(s));
+  } catch (e) {}
+  return Object.assign(defaults(), memStore || {});
+}
+const state = loadState();
+function saveState() {
+  memStore = JSON.parse(JSON.stringify(state));
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+const data = {
+  traffic: { toDIA: null, home: null, err: "", at: 0 },
+  flights: {},            // id -> { raw, err, at }
+  weather: {},            // city name -> { cur, days, err }
+  alerts: [],
+  weatherAt: 0, flightsAt: 0
+};
+
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g,
+  c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const todayDenver = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
+const clock = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: TZ });
+function dur(sec) {
+  const m = Math.max(0, Math.round(sec / 60)), h = Math.floor(m / 60);
+  return h ? `${h} h ${m % 60} min` : `${m} min`;
+}
+function parseLocal(s) {
+  if (!s) return null;
+  const m = String(s).match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/);
+  if (!m) return null;
+  const d = new Date(String(s).replace(" ", "T"));
+  if (isNaN(d)) return null;
+  let h = +m[2];
+  const ap = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  return { date: d, text: `${h}:${m[3]} ${ap}`, day: m[1] };
+}
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+
+/* ---------- traffic (TomTom) ---------- */
+async function fetchRoute(from, to) {
+  const url = `https://api.tomtom.com/routing/1/calculateRoute/${from}:${to}/json` +
+    `?key=${encodeURIComponent(state.tomtomKey)}&traffic=true&travelMode=car&routeType=fastest&computeTravelTimeFor=all`;
+  const j = await getJSON(url);
+  const s = j.routes && j.routes[0] && j.routes[0].summary;
+  if (!s) throw new Error("No route returned");
+  return s;
+}
+async function refreshTraffic() {
+  if (!state.tomtomKey) { data.traffic.err = "Add your TomTom key in Settings."; renderTraffic(); return; }
+  const origin = state.origin.replace(/\s+/g, "");
+  try {
+    const [a, b] = await Promise.all([fetchRoute(origin, DIA), fetchRoute(DIA, origin)]);
+    data.traffic = { toDIA: a, home: b, err: "", at: Date.now() };
+  } catch (e) {
+    data.traffic.err = (e.status === 403 || e.status === 401)
+      ? "TomTom rejected the key. Check it in Settings."
+      : "Traffic lookup failed (" + e.message + ").";
+  }
+  renderTraffic();
+}
+
+/* ---------- flights (AeroDataBox) ---------- */
+const fid = f => f.number + "@" + f.date;
+async function fetchFlight(f) {
+  const url = `https://aerodatabox.p.rapidapi.com/flights/number/${encodeURIComponent(f.number)}/${f.date}` +
+    `?dateLocalRole=Departure&withAircraftImage=false&withLocation=false`;
+  const r = await fetch(url, { headers: { "X-RapidAPI-Key": state.rapidKey, "X-RapidAPI-Host": "aerodatabox.p.rapidapi.com" } });
+  if (r.status === 204 || r.status === 404) throw new Error("No flight found for that number and date");
+  if (r.status === 401 || r.status === 403) throw new Error("RapidAPI key rejected or not subscribed to AeroDataBox");
+  if (r.status === 429) throw new Error("API quota reached");
+  if (!r.ok) throw new Error("Flight API error " + r.status);
+  const j = await r.json();
+  const x = Array.isArray(j) ? j[0] : j;
+  if (!x) throw new Error("No flight found for that number and date");
+  return x;
+}
+function endpoint(p) {
+  p = p || {};
+  const t = (k) => (p[k] && (p[k].local || p[k])) || null;
+  const sched = parseLocal(t("scheduledTime") || p.scheduledTimeLocal);
+  const est = parseLocal(t("revisedTime") || t("predictedTime") || t("runwayTime") || p.revisedTimeLocal || p.actualTimeLocal);
+  const best = est || sched;
+  const delay = sched && est ? Math.round((est.date - sched.date) / 60000) : 0;
+  const ap = p.airport || {};
+  return {
+    iata: ap.iata || "?", name: ap.name || "", sched, est, best, delay,
+    terminal: p.terminal || "", gate: p.gate || "", belt: p.baggageBelt || ""
+  };
+}
+function normFlight(x) {
+  return {
+    status: x.status || "Unknown", airline: (x.airline && x.airline.name) || "",
+    aircraft: (x.aircraft && x.aircraft.model) || "",
+    dep: endpoint(x.departure), arr: endpoint(x.arrival)
+  };
+}
+function statusClass(n) {
+  const s = n.status;
+  if (/Cancel|Divert/i.test(s)) return "bad";
+  if (/Delay/i.test(s) || n.dep.delay >= 15 || n.arr.delay >= 15) return "warn";
+  if (/Arrived/i.test(s)) return "done";
+  if (/EnRoute|Departed|Approaching|Boarding|GateClosed|CheckIn/i.test(s)) return "info";
+  return "ok";
+}
+async function refreshFlights(force) {
+  if (!state.flights.length) { renderFlights(); return; }
+  if (!state.rapidKey) { renderFlights(); return; }
+  const today = todayDenver();
+  const near = d => Math.abs((new Date(d + "T12:00:00") - new Date(today + "T12:00:00")) / 864e5) <= 1;
+  const jobs = state.flights.map(async f => {
+    const id = fid(f), cur = data.flights[id];
+    if (!force && cur && cur.raw) {
+      if (!near(f.date)) return;
+      if (/Arrived|Cancel/i.test(cur.raw.status)) return;
+    }
+    try { data.flights[id] = { raw: normFlight(await fetchFlight(f)), err: "", at: Date.now() }; }
+    catch (e) { data.flights[id] = { raw: cur && cur.raw, err: e.message, at: Date.now() }; }
+  });
+  await Promise.all(jobs);
+  data.flightsAt = Date.now();
+  renderFlights(); renderTraffic();
+}
+
+/* ---------- weather (Open-Meteo + NWS alerts) ---------- */
+const WMO = (c) => {
+  if (c === 0) return ["Clear", "☀️"];
+  if (c === 1) return ["Mostly clear", "🌤️"];
+  if (c === 2) return ["Partly cloudy", "⛅"];
+  if (c === 3) return ["Overcast", "☁️"];
+  if (c === 45 || c === 48) return ["Fog", "🌫️"];
+  if (c >= 51 && c <= 57) return ["Drizzle", "🌦️"];
+  if (c >= 61 && c <= 67) return ["Rain", "🌧️"];
+  if (c >= 71 && c <= 77) return ["Snow", "❄️"];
+  if (c >= 80 && c <= 82) return ["Rain showers", "🌦️"];
+  if (c === 85 || c === 86) return ["Snow showers", "🌨️"];
+  if (c >= 95) return ["Thunderstorm", "⛈️"];
+  return ["—", "·"];
+};
+async function refreshWeather() {
+  const alertMap = {};
+  await Promise.all(CITIES.map(async c => {
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}` +
+        `&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m` +
+        `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum,wind_gusts_10m_max` +
+        `&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=${encodeURIComponent(TZ)}&forecast_days=4`;
+      const j = await getJSON(url);
+      data.weather[c.name] = { cur: j.current, daily: j.daily, err: "" };
+    } catch (e) {
+      data.weather[c.name] = { err: "Weather unavailable (" + e.message + ")" };
+    }
+    try {
+      const a = await getJSON(`https://api.weather.gov/alerts/active?point=${c.lat},${c.lon}`,
+        { headers: { Accept: "application/geo+json" } });
+      (a.features || []).forEach(f => {
+        const p = f.properties || {};
+        const key = f.id || p.id || p.headline;
+        if (!alertMap[key]) alertMap[key] = { event: p.event, headline: p.headline, severity: p.severity, ends: p.ends || p.expires, cities: [c.name] };
+        else alertMap[key].cities.push(c.name);
+      });
+    } catch (e) { /* alerts are best-effort */ }
+  }));
+  data.alerts = Object.values(alertMap);
+  data.weatherAt = Date.now();
+  renderWeather(); renderAlerts();
+}
+
+/* ---------- rendering ---------- */
+function renderAlerts() {
+  $("alerts").innerHTML = data.alerts.map(a => {
+    const cls = /Extreme|Severe/i.test(a.severity) ? "bad" : "warn";
+    const until = a.ends ? " · until " + new Date(a.ends).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: TZ }) : "";
+    return `<div class="banner ${cls}"><b>${esc(a.event)} · ${esc(a.cities.join(", "))}</b>${esc(a.headline || "")}${esc(until)}</div>`;
+  }).join("");
+}
+
+function nextDenDeparture() {
+  const now = Date.now();
+  let best = null;
+  state.flights.forEach(f => {
+    const d = data.flights[fid(f)];
+    if (!d || !d.raw || d.raw.dep.iata !== "DEN" || /Cancel|Departed|EnRoute|Arrived/i.test(d.raw.status)) return;
+    const t = d.raw.dep.best && d.raw.dep.best.date;
+    if (t && t.getTime() > now - 30 * 60e3 && (!best || t < best.t)) best = { t, f, n: d.raw };
+  });
+  return best;
+}
+function nextDenArrival() {
+  const now = Date.now();
+  let best = null;
+  state.flights.forEach(f => {
+    const d = data.flights[fid(f)];
+    if (!d || !d.raw || d.raw.arr.iata !== "DEN" || /Cancel|Arrived/i.test(d.raw.status)) return;
+    const t = d.raw.arr.best && d.raw.arr.best.date;
+    if (t && t.getTime() > now - 60 * 60e3 && (!best || t < best.t)) best = { t, f, n: d.raw };
+  });
+  return best;
+}
+
+function renderTraffic() {
+  const t = data.traffic;
+  $("trafficUpdated").textContent = t.at ? "updated " + clock(new Date(t.at)) : "";
+  const card = (title, s) => {
+    if (!s) return `<div class="metric"><div class="lbl">${title}</div><div class="muted">No data yet</div></div>`;
+    const delayMin = Math.round((s.trafficDelayInSeconds || 0) / 60);
+    const cls = delayMin >= 20 ? "bad" : delayMin >= 8 ? "warn" : "ok";
+    const typical = s.travelTimeInSeconds - (s.trafficDelayInSeconds || 0);
+    return `<div class="metric"><div class="lbl">${title}</div>
+      <div class="big">${dur(s.travelTimeInSeconds)}</div>
+      <div><span class="pill ${cls}">${delayMin >= 3 ? "+" + delayMin + " min traffic" : "Light traffic"}</span></div>
+      <div class="hint">${Math.round(s.lengthInMeters / 1609.34)} mi · typical ${dur(typical)} · arrive ${clock(new Date(s.arrivalTime || Date.now() + s.travelTimeInSeconds * 1000))}</div></div>`;
+  };
+  $("traffic").innerHTML =
+    card("Cheyenne → DIA", t.toDIA) + card("DIA → Cheyenne", t.home) +
+    (t.err ? `<div class="err" style="grid-column:1/-1">${esc(t.err)}</div>` : "");
+
+  // leave-by / home-by
+  let html = "";
+  const dep = nextDenDeparture();
+  if (dep && t.toDIA) {
+    const leave = new Date(dep.t.getTime() - state.buffer * 60e3 - t.toDIA.travelTimeInSeconds * 1000);
+    const mins = Math.round((leave - Date.now()) / 60e3);
+    const cls = mins < 0 ? "bad" : mins < 60 ? "warn" : "ok";
+    html += `<div class="leave ${cls}"><div class="lbl">${esc(dep.f.number)} departs DEN ${esc(dep.n.dep.best.text)}</div>
+      <div class="big">Leave Cheyenne by ${clock(leave)}</div>
+      <div>${mins < 0 ? "That time has passed (" + dur(-mins * 60) + " ago)" : "In " + dur(mins * 60)} · ${state.buffer} min airport buffer + ${dur(t.toDIA.travelTimeInSeconds)} drive</div></div>`;
+  } else if (dep) {
+    html += `<div class="leave info"><b>${esc(dep.f.number)} departs DEN ${esc(dep.n.dep.best.text)}</b> Waiting for drive time to compute a leave-by.</div>`;
+  }
+  const arr = nextDenArrival();
+  if (arr && t.home) {
+    const home = new Date(arr.t.getTime() + state.arrBuffer * 60e3 + t.home.travelTimeInSeconds * 1000);
+    html += `<div class="leave info"><div class="lbl">${esc(arr.f.number)} lands DEN ${esc(arr.n.arr.best.text)}</div>
+      <div class="big">Home in Cheyenne ≈ ${clock(home)}</div>
+      <div>${state.arrBuffer} min to exit + ${dur(t.home.travelTimeInSeconds)} drive at current traffic</div></div>`;
+  }
+  $("leave").innerHTML = html;
+}
+
+function renderFlights() {
+  $("flightsUpdated").textContent = data.flightsAt ? "updated " + clock(new Date(data.flightsAt)) : "";
+  if (!state.flights.length) {
+    $("flights").innerHTML = `<div class="muted">No flights yet. Add this week's flight numbers above.</div>`;
+    return;
+  }
+  const sorted = state.flights.slice().sort((a, b) => a.date.localeCompare(b.date));
+  $("flights").innerHTML = sorted.map(f => {
+    const d = data.flights[fid(f)];
+    const id = esc(fid(f));
+    if (!d) return `<div class="flight"><div class="top"><b>${esc(f.number)} · ${esc(f.date)}</b><button class="link" data-rm="${id}">Remove</button></div>
+      <div class="muted">${state.rapidKey ? "Loading…" : "Add your RapidAPI key in Settings."}</div></div>`;
+    const n = d.raw;
+    const err = d.err ? `<div class="err">${esc(d.err)}</div>` : "";
+    if (!n) return `<div class="flight"><div class="top"><b>${esc(f.number)} · ${esc(f.date)}</b><button class="link" data-rm="${id}">Remove</button></div>${err}</div>`;
+    const side = (label, e) => {
+      const delayTag = e.delay >= 5 ? ` <span class="pill warn">+${e.delay} min</span>` : e.delay <= -5 ? ` <span class="pill ok">${e.delay} min</span>` : "";
+      const sched = e.sched ? e.sched.text : "—";
+      const est = e.est && e.est.text !== sched ? `<div><b>${esc(e.est.text)}</b>${delayTag}</div><div class="muted">sched ${esc(sched)}</div>` : `<div><b>${esc(sched)}</b>${delayTag}</div>`;
+      const extras = [e.terminal && "Terminal " + e.terminal, e.gate && "Gate " + e.gate, e.belt && "Bags " + e.belt].filter(Boolean).join(" · ");
+      return `<div><div class="lbl">${label} ${esc(e.iata)}</div>${est}<div class="muted">${esc(extras || "Gate not yet posted")}</div></div>`;
+    };
+    return `<div class="flight"><div class="top">
+        <div><div class="route">${esc(n.dep.iata)} → ${esc(n.arr.iata)}</div>
+        <div class="muted">${esc(f.number)} · ${esc(f.date)}${n.airline ? " · " + esc(n.airline) : ""}${n.aircraft ? " · " + esc(n.aircraft) : ""}</div></div>
+        <div style="text-align:right"><span class="pill ${statusClass(n)}">${esc(n.status)}</span><br>
+        <button class="link" data-rm="${id}">Remove</button></div></div>
+      <div class="times">${side("Departs", n.dep)}${side("Arrives", n.arr)}</div>${err}</div>`;
+  }).join("");
+}
+
+function renderWeather() {
+  $("weather").innerHTML = CITIES.map(c => {
+    const w = data.weather[c.name];
+    if (!w) return `<div class="card"><h2>${esc(c.name)}</h2><div class="muted">Loading…</div></div>`;
+    if (w.err) return `<div class="card"><h2>${esc(c.name)}</h2><div class="err">${esc(w.err)}</div></div>`;
+    const [txt, ic] = WMO(w.cur.weather_code);
+    const days = w.daily.time.map((t, i) => {
+      const [, di] = WMO(w.daily.weather_code[i]);
+      const name = i === 0 ? "Today" : new Date(t + "T12:00:00").toLocaleDateString([], { weekday: "short" });
+      const snow = w.daily.snowfall_sum[i];
+      return `<div class="day"><div class="d">${name}</div><div class="ic">${di}</div>
+        <div><b>${Math.round(w.daily.temperature_2m_max[i])}°</b> / ${Math.round(w.daily.temperature_2m_min[i])}°</div>
+        <div class="muted">${w.daily.precipitation_probability_max[i] ?? 0}%${snow >= 0.1 ? " · " + snow.toFixed(1) + '"' : ""}</div>
+        <div class="muted">gust ${Math.round(w.daily.wind_gusts_10m_max[i])}</div></div>`;
+    }).join("");
+    return `<div class="card"><h2>${esc(c.name)} <span>${data.weatherAt ? "updated " + clock(new Date(data.weatherAt)) : ""}</span></h2>
+      <div class="wx-now"><div class="icon">${ic}</div>
+      <div><div class="big">${Math.round(w.cur.temperature_2m)}°F</div>
+      <div>${esc(txt)} · feels ${Math.round(w.cur.apparent_temperature)}° · wind ${Math.round(w.cur.wind_speed_10m)} mph, gusts ${Math.round(w.cur.wind_gusts_10m)}</div></div></div>
+      <div class="days">${days}</div></div>`;
+  }).join("");
+}
+
+/* ---------- parking (manual rates; no public price feed exists) ---------- */
+const LOTS = [
+  { id: "spot-south", name: "The Parking Spot South", addr: "19901 E 56th Ave, Aurora",
+    book: "https://www.theparkingspot.com/locations/denver", promos: "https://theparkingspot.com/coupons" },
+  { id: "spot-west", name: "The Parking Spot West (covered)", addr: "Off E-470, entrance on E 81st Ave near Tower Rd",
+    book: "https://www.theparkingspot.com/locations/denver", promos: "https://theparkingspot.com/coupons" },
+  { id: "wally", name: "WallyPark Denver", addr: "24200 E 78th Ave, Denver",
+    book: "https://www.wallypark.com/denver/", promos: "https://www.wallypark.com/denver/" }
+];
+function parkingTotal(rate, days) {
+  const r = parseFloat(rate);
+  return isFinite(r) && r > 0 ? "$" + (r * days).toFixed(2) : "";
+}
+function renderParking() {
+  const P = state.parking;
+  $("pDays").value = P.days;
+  $("parking").innerHTML = LOTS.map(l => {
+    const v = P.lots[l.id] || {};
+    return `<div class="metric" data-lot="${l.id}">
+      <b>${esc(l.name)}</b>
+      <div class="hint">${esc(l.addr)}</div>
+      <div class="row" style="margin:6px 0"><a href="${l.book}" target="_blank" rel="noopener">Book / get rate</a> · <a href="${l.promos}" target="_blank" rel="noopener">Promos</a></div>
+      <label>Daily rate after promo ($)</label>
+      <input data-f="rate" inputmode="decimal" value="${esc(v.rate || "")}" style="width:100%">
+      <label>Promo code</label>
+      <input data-f="promo" autocapitalize="characters" value="${esc(v.promo || "")}" style="width:100%">
+      <label>Notes (expiry, conditions)</label>
+      <input data-f="note" value="${esc(v.note || "")}" style="width:100%">
+      <div class="big" style="font-size:22px;margin-top:10px" data-total>${esc(parkingTotal(v.rate, P.days)) || "—"}</div>
+      <div class="hint" data-checked>${v.checked ? "Rate entered " + esc(v.checked) : "Enter a rate to see the trip total"}</div>
+    </div>`;
+  }).join("");
+  markCheapest();
+}
+function markCheapest() {
+  const P = state.parking;
+  let best = null;
+  LOTS.forEach(l => { const r = parseFloat((P.lots[l.id] || {}).rate); if (r > 0 && (best === null || r < best.r)) best = { id: l.id, r }; });
+  document.querySelectorAll("#parking .metric").forEach(el => {
+    const on = best && el.getAttribute("data-lot") === best.id && LOTS.filter(l => parseFloat((P.lots[l.id] || {}).rate) > 0).length > 1;
+    el.style.borderColor = on ? "var(--ok)" : "";
+  });
+}
+$("parking").addEventListener("change", e => {
+  const f = e.target.getAttribute && e.target.getAttribute("data-f");
+  const box = e.target.closest && e.target.closest("[data-lot]");
+  if (!f || !box) return;
+  const id = box.getAttribute("data-lot");
+  const v = state.parking.lots[id] = state.parking.lots[id] || {};
+  v[f] = e.target.value.trim();
+  v.checked = todayDenver();
+  saveState();
+  box.querySelector("[data-total]").textContent = parkingTotal(v.rate, state.parking.days) || "—";
+  box.querySelector("[data-checked]").textContent = "Rate entered " + v.checked;
+  markCheapest();
+});
+$("pDays").addEventListener("change", () => {
+  state.parking.days = Math.max(1, parseInt($("pDays").value, 10) || 1);
+  saveState(); renderParking();
+});
+
+/* ---------- airfare (manual log; no public United fare feed) ---------- */
+const dayMs = 864e5;
+const atNoon = ds => new Date(ds + "T12:00:00");
+function addDays(ds, n) { const d = atNoon(ds); d.setDate(d.getDate() + n); return d; }
+const ymd = d => d.toLocaleDateString("en-CA");
+const money = n => "$" + Math.round(n).toLocaleString("en-US");
+function gfUrl(t) {
+  const dest = t.from === "PDX" ? "DEN" : "PDX";
+  const q = `Flights to ${dest} from ${t.from} on ${t.outDate} through ${t.retDate} on United`;
+  return "https://www.google.com/travel/flights?q=" + encodeURIComponent(q);
+}
+function spark(log) {
+  if (log.length < 2) return "";
+  const w = 120, h = 28, ps = log.map(x => x.price), lo = Math.min(...ps), hi = Math.max(...ps);
+  const pts = ps.map((p, i) => {
+    const x = i * (w / (ps.length - 1));
+    const y = hi === lo ? h / 2 : h - 2 - ((p - lo) / (hi - lo)) * (h - 4);
+    return x.toFixed(1) + "," + y.toFixed(1);
+  }).join(" ");
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${pts}"/></svg>`;
+}
+function renderFares() {
+  const F = state.fares, today = todayDenver();
+  $("tLead").value = F.lead;
+  if (!$("tOut").value) $("tOut").value = F.out || "";
+  if (!$("tRet").value) $("tRet").value = F.ret || "";
+  $("tFrom").value = F.from || "PDX";
+  const trips = F.trips.slice().sort((a, b) => a.outDate.localeCompare(b.outDate));
+  if (!trips.length) { $("trips").innerHTML = `<div class="muted">No trips yet. Add the trip you're planning to book.</div>`; return; }
+  $("trips").innerHTML = trips.map(t => {
+    const buyBy = ymd(addDays(t.outDate, -F.lead));
+    const daysTo = Math.round((atNoon(buyBy) - atNoon(today)) / dayMs);
+    const daysOut = Math.round((atNoon(t.outDate) - atNoon(today)) / dayMs);
+    let tag, cls;
+    if (daysOut < 0) { tag = "Departed"; cls = "done"; }
+    else if (daysTo > 0) { tag = "Buy in " + daysTo + " d"; cls = "info"; }
+    else if (daysTo === 0) { tag = "Buy-by is today"; cls = "warn"; }
+    else { tag = "Past buy-by by " + (-daysTo) + " d"; cls = "warn"; }
+    const log = t.log || [];
+    let stats = "";
+    if (log.length) {
+      const ps = log.map(x => x.price), last = ps[ps.length - 1], first = ps[0];
+      const diff = last - first, pct = first ? Math.round(diff / first * 100) : 0;
+      stats = `<div class="row" style="justify-content:space-between;margin-top:8px">
+        <div><div class="big" style="font-size:22px">${money(last)}</div>
+        <div class="hint">low ${money(Math.min(...ps))} · high ${money(Math.max(...ps))}${log.length > 1 ? " · " + (diff >= 0 ? "+" : "−") + money(Math.abs(diff)) + " (" + (diff >= 0 ? "+" : "") + pct + "%) since first" : ""}</div></div>
+        ${spark(log)}</div>
+        <div class="hint">${log.slice(-5).map(x => esc(x.date) + " " + money(x.price)).join(" · ")}</div>`;
+    }
+    const id = esc(t.id);
+    return `<div class="flight"><div class="top">
+      <div><div class="route">${esc(t.from)} ⇄ ${t.from === "PDX" ? "DEN" : "PDX"}</div>
+      <div class="muted">${esc(t.outDate)} → ${esc(t.retDate)}${t.out || t.ret ? " · " + esc([t.out, t.ret].filter(Boolean).join(" / ")) : ""}</div></div>
+      <div style="text-align:right"><span class="pill ${cls}">${esc(tag)}</span><br><button class="link" data-act="rm" data-id="${id}">Remove</button></div></div>
+      <div class="hint">Buy by ${esc(buyBy)} (${F.lead} days before departure)</div>
+      <div class="row" style="margin-top:8px"><a href="${esc(gfUrl(t))}" target="_blank" rel="noopener">Search Google Flights</a>
+        ${t.out || t.ret ? `<button class="link" data-act="track" data-id="${id}">Add flights to tracker</button>` : ""}</div>
+      <div class="row" style="margin-top:8px">
+        <input data-pid="${id}" inputmode="decimal" placeholder="Round-trip fare you see ($)" class="grow">
+        <button data-act="log" data-id="${id}">Log fare</button></div>${stats}</div>`;
+  }).join("");
+}
+$("tripForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const out = $("tOut").value.replace(/\s+/g, "").toUpperCase(), ret = $("tRet").value.replace(/\s+/g, "").toUpperCase();
+  const outDate = $("tOutDate").value, retDate = $("tRetDate").value, from = $("tFrom").value;
+  const okNum = n => !n || /^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/.test(n);
+  if (!okNum(out) || !okNum(ret)) { $("tripErr").textContent = "Flight numbers should look like UA1234, or leave them blank."; return; }
+  if (retDate < outDate) { $("tripErr").textContent = "The return date is before the departure date."; return; }
+  $("tripErr").textContent = "";
+  state.fares.out = out; state.fares.ret = ret; state.fares.from = from;
+  state.fares.trips.push({ id: Date.now().toString(36), out, ret, outDate, retDate, from, log: [] });
+  saveState(); renderFares();
+});
+$("tLead").addEventListener("change", () => {
+  state.fares.lead = Math.max(1, parseInt($("tLead").value, 10) || 30);
+  saveState(); renderFares();
+});
+$("trips").addEventListener("click", e => {
+  const act = e.target.getAttribute && e.target.getAttribute("data-act");
+  if (!act) return;
+  const id = e.target.getAttribute("data-id");
+  const t = state.fares.trips.find(x => x.id === id);
+  if (!t) return;
+  if (act === "rm") state.fares.trips = state.fares.trips.filter(x => x.id !== id);
+  else if (act === "log") {
+    const inp = e.target.parentNode.querySelector("input[data-pid]");
+    const price = parseFloat(String(inp.value).replace(/[$,\s]/g, ""));
+    if (!(price > 0)) return;
+    t.log = t.log || [];
+    t.log.push({ date: todayDenver(), price });
+  } else if (act === "track") {
+    [[t.out, t.outDate], [t.ret, t.retDate]].forEach(([n, d]) => {
+      if (n && !state.flights.some(f => fid(f) === n + "@" + d)) state.flights.push({ number: n, date: d });
+    });
+    saveState(); renderFlights(); refreshFlights(true);
+  }
+  saveState(); renderFares();
+});
+
+/* ---------- wiring ---------- */
+$("fDate").value = todayDenver();
+$("flightForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const number = $("fNum").value.replace(/\s+/g, "").toUpperCase();
+  const date = $("fDate").value;
+  if (!/^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/.test(number)) { $("flightErr").textContent = "Enter a flight number like UA1234."; return; }
+  $("flightErr").textContent = "";
+  if (!state.flights.some(f => fid(f) === number + "@" + date)) state.flights.push({ number, date });
+  saveState();
+  $("fNum").value = "";
+  renderFlights();
+  refreshFlights(true);
+});
+$("flights").addEventListener("click", e => {
+  const id = e.target && e.target.getAttribute && e.target.getAttribute("data-rm");
+  if (!id) return;
+  state.flights = state.flights.filter(f => fid(f) !== id);
+  delete data.flights[id];
+  saveState(); renderFlights(); renderTraffic();
+});
+function fillSettings() {
+  $("sTomtom").value = state.tomtomKey; $("sRapid").value = state.rapidKey;
+  $("sOrigin").value = state.origin; $("sBuffer").value = state.buffer; $("sArrBuffer").value = state.arrBuffer;
+}
+$("saveSettings").addEventListener("click", () => {
+  const origin = $("sOrigin").value.replace(/\s+/g, "");
+  if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(origin)) { $("saveMsg").textContent = "Starting point must look like 41.14,-104.82"; return; }
+  state.tomtomKey = $("sTomtom").value.trim(); state.rapidKey = $("sRapid").value.trim();
+  state.origin = origin;
+  state.buffer = Math.max(0, parseInt($("sBuffer").value, 10) || 0);
+  state.arrBuffer = Math.max(0, parseInt($("sArrBuffer").value, 10) || 0);
+  saveState();
+  $("saveMsg").textContent = "Saved.";
+  setTimeout(() => $("saveMsg").textContent = "", 2500);
+  refreshAll(true);
+});
+function refreshAll(force) {
+  data.traffic.at = 0; data.flightsAt = 0; data.weatherAt = 0;
+  refreshTraffic(); refreshFlights(force); refreshWeather();
+}
+$("refreshAll").addEventListener("click", () => refreshAll(true));
+
+/* Ticker: re-render countdowns each minute and refresh stale sections while the page is visible. */
+let last = { traffic: 0, flights: 0, weather: 0 };
+function tick() {
+  if (document.hidden) return;
+  const now = Date.now();
+  if (now - last.traffic > EVERY.traffic) { last.traffic = now; refreshTraffic(); }
+  if (now - last.flights > EVERY.flights) { last.flights = now; refreshFlights(false); }
+  if (now - last.weather > EVERY.weather) { last.weather = now; refreshWeather(); }
+  renderTraffic();
+}
+document.addEventListener("visibilitychange", tick);
+setInterval(tick, 60e3);
+
+fillSettings();
+if (!state.tomtomKey || !state.rapidKey) $("settings").open = true;
+renderTraffic(); renderFlights(); renderWeather(); renderAlerts(); renderParking(); renderFares();
+tick();
+</script>
+</body>
+</html>
