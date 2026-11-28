@@ -114,6 +114,7 @@
       <button class="primary" type="submit">Add</button>
     </form>
     <div id="flightErr" class="err"></div>
+    <div id="flightUsage" class="hint"></div>
     <div id="flights" style="margin-top:12px"></div>
   </section>
 
@@ -160,6 +161,13 @@
     <div class="hint" style="margin-top:8px">Keys are saved only in this browser on this device. Enter them once per device.</div>
     <label for="sTomtom">TomTom API key (traffic)</label>
     <input id="sTomtom" type="password" autocomplete="off" style="width:100%">
+    <label for="sProvider">Flight status provider</label>
+    <select id="sProvider" style="width:100%">
+      <option value="aviationstack">Aviationstack (free key, flight day only)</option>
+      <option value="aerodatabox">AeroDataBox (API.Market or RapidAPI)</option>
+    </select>
+    <label for="sAv">Aviationstack access key</label>
+    <input id="sAv" type="password" autocomplete="off" style="width:100%">
     <label for="sRapid">AeroDataBox API key (API.Market or RapidAPI)</label>
     <input id="sRapid" type="password" autocomplete="off" style="width:100%">
     <label for="sOrigin">Starting point (lat,lon). Default is downtown Cheyenne.</label>
@@ -174,7 +182,7 @@
     </div>
     <div class="hint" style="margin-top:14px">
       Free keys: TomTom at developer.tomtom.com (Routing API, TomTom Orbis Maps v3), AeroDataBox via API.Market or RapidAPI (search "AeroDataBox" and subscribe to a free plan).
-      Flight status refreshes about every 15 min, traffic every 5 min, weather every 30 min, only while this page is open.
+      Flight status refreshes about every 15 min (hourly with Aviationstack, to save its small free quota), traffic every 5 min, weather every 30 min, only while this page is open.
       Check your AeroDataBox plan's monthly quota; each refresh uses one call per tracked flight.
     </div>
   </details>
@@ -194,7 +202,7 @@ const EVERY = { traffic: 5 * 60e3, flights: 15 * 60e3, weather: 30 * 60e3 };
 /* ---------- state ---------- */
 let memStore = null;
 function defaults() {
-  return { tomtomKey: "", rapidKey: "", origin: "41.1400,-104.8202", buffer: 90, arrBuffer: 30, flights: [],
+  return { tomtomKey: "", rapidKey: "", avKey: "", provider: "aviationstack", usage: { m: "", n: 0 }, avCache: {}, origin: "41.1400,-104.8202", buffer: 90, arrBuffer: 30, flights: [],
            parking: { days: 4, lots: {} },
            fares: { lead: 30, out: "", ret: "", from: "PDX", trips: [] } };
 }
@@ -292,7 +300,7 @@ async function refreshTraffic() {
 
 /* ---------- flights (AeroDataBox) ---------- */
 const fid = f => f.number + "@" + f.date;
-async function fetchFlight(f) {
+async function fetchFlightADB(f) {
   // API.Market keys are UUIDs; anything else is treated as a RapidAPI key.
   const isMarket = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(state.rapidKey);
   const base = isMarket ? "https://prod.api.market/api/v1/aedbx/aerodatabox" : "https://aerodatabox.p.rapidapi.com";
@@ -315,6 +323,93 @@ async function fetchFlight(f) {
   if (!x) throw new Error("No flight found for that number and date");
   return x;
 }
+/* ---- Aviationstack (free plan: real-time data, travel day only) ---- */
+const hasFlightKey = () => state.provider === "aviationstack" ? !!state.avKey : !!state.rapidKey;
+const flightEvery = () => state.provider === "aviationstack" ? 60 * 60e3 : EVERY.flights;
+function bumpUsage() {
+  const m = new Date().toISOString().slice(0, 7);
+  if (!state.usage || state.usage.m !== m) state.usage = { m, n: 0 };
+  state.usage.n++;
+  saveState();
+}
+function tzOffsetMs(ts, tz) {
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit",
+    day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ts));
+  const g = k => +p.find(x => x.type === k).value;
+  return Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute"), g("second")) - ts;
+}
+function wallToMs(wall, tz) {            // "YYYY-MM-DDTHH:mm" read as clock time in tz
+  const m = wall.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  const asUTC = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  let t = asUTC - tzOffsetMs(asUTC, tz);
+  const o2 = tzOffsetMs(t, tz);
+  return asUTC - o2;
+}
+function msToLocalStr(ms, tz) {          // -> "YYYY-MM-DD HH:mm-07:00" for parseLocal()
+  const off = tzOffsetMs(ms, tz), w = new Date(ms + off).toISOString();
+  const a = Math.abs(off) / 60000;
+  return w.slice(0, 10) + " " + w.slice(11, 16) + (off < 0 ? "-" : "+") +
+    String(Math.floor(a / 60)).padStart(2, "0") + ":" + String(a % 60).padStart(2, "0");
+}
+function avTime(s, tz) {
+  if (!s) return null;
+  const m = String(s).match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?/);
+  if (!m) return null;
+  const zero = !m[2] || m[2] === "Z" || /^[+-]00:?00$/.test(m[2]);
+  // Aviationstack labels airport-local clock times as +00:00, so read them in the airport's own timezone.
+  if (zero && tz && tz !== "UTC") return wallToMs(m[1], tz);
+  const t = Date.parse(String(s));
+  return isNaN(t) ? null : t;
+}
+function avSide(p, extra) {
+  p = p || {};
+  const tz = p.timezone || "UTC";
+  const sched = avTime(p.scheduled, p.timezone);
+  let est = avTime(p.estimated, p.timezone) || avTime(p.actual, p.timezone);
+  if (!est && sched && p.delay > 0) est = sched + p.delay * 60000;
+  const o = { airport: { iata: p.iata, name: p.airport }, terminal: p.terminal, gate: p.gate };
+  if (sched) o.scheduledTime = { local: msToLocalStr(sched, tz) };
+  if (est) o.revisedTime = { local: msToLocalStr(est, tz) };
+  return Object.assign(o, extra || {});
+}
+const AV_STATUS = { scheduled: "Expected", active: "EnRoute", landed: "Arrived", cancelled: "Canceled", incident: "Incident", diverted: "Diverted" };
+async function fetchFlightAviationstack(f) {
+  const today = todayDenver(), yesterday = ymd(addDays(today, -1));
+  if (f.date !== today && f.date !== yesterday)
+    throw new Error("Aviationstack's free plan only covers the day of travel. Status will load on " + f.date + ".");
+  bumpUsage();
+  let r;
+  try {
+    r = await fetch("https://api.aviationstack.com/v1/flights?access_key=" + encodeURIComponent(state.avKey) +
+      "&flight_iata=" + encodeURIComponent(f.number) + "&limit=100");
+  } catch (e) {
+    throw new Error("Couldn't reach Aviationstack. The browser may have blocked the request.");
+  }
+  let j = null;
+  try { j = await r.json(); } catch (e) {}
+  if (j && j.error) {
+    const c = j.error.code || "";
+    if (c === "https_access_restricted") throw new Error("Aviationstack's plan doesn't allow HTTPS, which this page needs. Switch provider in Settings.");
+    if (/invalid_access_key|missing_access_key/.test(c)) throw new Error("Aviationstack key rejected.");
+    if (c === "usage_limit_reached") throw new Error("Aviationstack monthly quota reached.");
+    throw new Error("Aviationstack: " + (j.error.message || c || "error"));
+  }
+  if (!r.ok || !j) throw new Error("Flight API error " + r.status);
+  const list = (j.data || []).filter(d => d.flight && String(d.flight.iata || "").toUpperCase() === f.number && d.flight_date === f.date);
+  const x = list.find(d => !d.flight.codeshared) || list[0];
+  if (!x) throw new Error("No live data for " + f.number + " on " + f.date + " yet.");
+  return {
+    status: AV_STATUS[x.flight_status] || "Unknown",
+    airline: { name: x.airline && x.airline.name },
+    aircraft: x.aircraft && x.aircraft.iata ? { model: x.aircraft.iata } : null,
+    departure: avSide(x.departure),
+    arrival: avSide(x.arrival, { baggageBelt: x.arrival && x.arrival.baggage })
+  };
+}
+function fetchFlight(f) {
+  return state.provider === "aviationstack" ? fetchFlightAviationstack(f) : fetchFlightADB(f);
+}
+
 function endpoint(p) {
   p = p || {};
   const t = (k) => (p[k] && (p[k].local || p[k])) || null;
@@ -337,7 +432,7 @@ function normFlight(x) {
 }
 function statusClass(n) {
   const s = n.status;
-  if (/Cancel|Divert/i.test(s)) return "bad";
+  if (/Cancel|Divert|Incident/i.test(s)) return "bad";
   if (/Delay/i.test(s) || n.dep.delay >= 15 || n.arr.delay >= 15) return "warn";
   if (/Arrived/i.test(s)) return "done";
   if (/EnRoute|Departed|Approaching|Boarding|GateClosed|CheckIn/i.test(s)) return "info";
@@ -345,7 +440,7 @@ function statusClass(n) {
 }
 async function refreshFlights(force) {
   if (!state.flights.length) { renderFlights(); return; }
-  if (!state.rapidKey) { renderFlights(); return; }
+  if (!hasFlightKey()) { renderFlights(); return; }
   const today = todayDenver();
   const near = d => Math.abs((new Date(d + "T12:00:00") - new Date(today + "T12:00:00")) / 864e5) <= 1;
   const jobs = state.flights.map(async f => {
@@ -354,8 +449,16 @@ async function refreshFlights(force) {
       if (!near(f.date)) return;
       if (/Arrived|Cancel/i.test(cur.raw.status)) return;
     }
-    try { data.flights[id] = { raw: normFlight(await fetchFlight(f)), err: "", at: Date.now() }; }
-    catch (e) { data.flights[id] = { raw: cur && cur.raw, err: e.message, at: Date.now() }; }
+    const av = state.provider === "aviationstack";
+    if (av && !force) {                       // protect the small free quota: reuse results under 30 min old
+      const c = state.avCache[id];
+      if (c && Date.now() - c.at < 30 * 60e3) { data.flights[id] = { raw: normFlight(c.raw), err: "", at: c.at }; return; }
+    }
+    try {
+      const raw = await fetchFlight(f);
+      data.flights[id] = { raw: normFlight(raw), err: "", at: Date.now() };
+      if (av) { state.avCache[id] = { raw, at: Date.now() }; saveState(); }
+    } catch (e) { data.flights[id] = { raw: cur && cur.raw, err: e.message, at: Date.now() }; }
   });
   await Promise.all(jobs);
   data.flightsAt = Date.now();
@@ -480,6 +583,10 @@ function renderTraffic() {
 
 function renderFlights() {
   $("flightsUpdated").textContent = data.flightsAt ? "updated " + clock(new Date(data.flightsAt)) : "";
+  $("flightUsage").textContent = state.provider === "aviationstack"
+    ? "Aviationstack free plan: status loads only on the day of travel (about 100 lookups a month). Used on this device this month: " +
+      ((state.usage && state.usage.m === new Date().toISOString().slice(0, 7)) ? state.usage.n : 0) + "."
+    : "";
   if (!state.flights.length) {
     $("flights").innerHTML = `<div class="muted">No flights yet. Add this week's flight numbers above.</div>`;
     return;
@@ -489,7 +596,7 @@ function renderFlights() {
     const d = data.flights[fid(f)];
     const id = esc(fid(f));
     if (!d) return `<div class="flight"><div class="top"><b>${esc(f.number)} · ${esc(f.date)}</b><button class="link" data-rm="${id}">Remove</button></div>
-      <div class="muted">${state.rapidKey ? "Loading…" : "Add your AeroDataBox key in Settings."}</div></div>`;
+      <div class="muted">${hasFlightKey() ? "Loading…" : "Add your flight status key in Settings."}</div></div>`;
     const n = d.raw;
     const err = d.err ? `<div class="err">${esc(d.err)}</div>` : "";
     if (!n) return `<div class="flight"><div class="top"><b>${esc(f.number)} · ${esc(f.date)}</b><button class="link" data-rm="${id}">Remove</button></div>${err}</div>`;
@@ -716,12 +823,14 @@ $("flights").addEventListener("click", e => {
 });
 function fillSettings() {
   $("sTomtom").value = state.tomtomKey; $("sRapid").value = state.rapidKey;
+  $("sAv").value = state.avKey; $("sProvider").value = state.provider;
   $("sOrigin").value = state.origin; $("sBuffer").value = state.buffer; $("sArrBuffer").value = state.arrBuffer;
 }
 $("saveSettings").addEventListener("click", () => {
   const origin = $("sOrigin").value.replace(/\s+/g, "");
   if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(origin)) { $("saveMsg").textContent = "Starting point must look like 41.14,-104.82"; return; }
   state.tomtomKey = $("sTomtom").value.trim(); state.rapidKey = $("sRapid").value.trim();
+  state.avKey = $("sAv").value.trim(); state.provider = $("sProvider").value;
   state.origin = origin;
   state.buffer = Math.max(0, parseInt($("sBuffer").value, 10) || 0);
   state.arrBuffer = Math.max(0, parseInt($("sArrBuffer").value, 10) || 0);
@@ -742,7 +851,7 @@ function tick() {
   if (document.hidden) return;
   const now = Date.now();
   if (now - last.traffic > EVERY.traffic) { last.traffic = now; refreshTraffic(); }
-  if (now - last.flights > EVERY.flights) { last.flights = now; refreshFlights(false); }
+  if (now - last.flights > flightEvery()) { last.flights = now; refreshFlights(false); }
   if (now - last.weather > EVERY.weather) { last.weather = now; refreshWeather(); }
   renderTraffic();
 }
@@ -750,7 +859,7 @@ document.addEventListener("visibilitychange", tick);
 setInterval(tick, 60e3);
 
 fillSettings();
-if (!state.tomtomKey || !state.rapidKey) $("settings").open = true;
+if (!state.tomtomKey || !hasFlightKey()) $("settings").open = true;
 renderTraffic(); renderFlights(); renderWeather(); renderAlerts(); renderParking(); renderFares();
 tick();
 </script>
