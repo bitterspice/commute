@@ -160,7 +160,7 @@
     <div class="hint" style="margin-top:8px">Keys are saved only in this browser on this device. Enter them once per device.</div>
     <label for="sTomtom">TomTom API key (traffic)</label>
     <input id="sTomtom" type="password" autocomplete="off" style="width:100%">
-    <label for="sRapid">RapidAPI key (AeroDataBox flight status)</label>
+    <label for="sRapid">AeroDataBox API key (API.Market or RapidAPI)</label>
     <input id="sRapid" type="password" autocomplete="off" style="width:100%">
     <label for="sOrigin">Starting point (lat,lon). Default is downtown Cheyenne.</label>
     <input id="sOrigin" style="width:100%">
@@ -173,7 +173,7 @@
       <span id="saveMsg" class="muted"></span>
     </div>
     <div class="hint" style="margin-top:14px">
-      Free keys: TomTom at developer.tomtom.com (Routing API), AeroDataBox via RapidAPI (search "AeroDataBox", subscribe to the Basic plan).
+      Free keys: TomTom at developer.tomtom.com (Routing API, TomTom Orbis Maps v3), AeroDataBox via API.Market or RapidAPI (search "AeroDataBox" and subscribe to a free plan).
       Flight status refreshes about every 15 min, traffic every 5 min, weather every 30 min, only while this page is open.
       Check your AeroDataBox plan's monthly quota; each refresh uses one call per tracked flight.
     </div>
@@ -247,13 +247,34 @@ async function getJSON(url, opts) {
 }
 
 /* ---------- traffic (TomTom) ---------- */
+/* TomTom Orbis Routing API v3: POST, coordinates are [lon, lat], key goes in a header. */
 async function fetchRoute(from, to) {
-  const url = `https://api.tomtom.com/routing/1/calculateRoute/${from}:${to}/json` +
-    `?key=${encodeURIComponent(state.tomtomKey)}&traffic=true&travelMode=car&routeType=fastest&computeTravelTimeFor=all`;
-  const j = await getJSON(url);
+  const pt = s => { const [lat, lon] = s.split(",").map(Number); return { type: "Point", coordinates: [lon, lat] }; };
+  const r = await fetch("https://api.tomtom.com/maps/orbis/routing/routes/calculate", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "TomTom-Api-Key": state.tomtomKey,
+      "TomTom-Api-Version": "3",
+      "Attributes": "routes"
+    },
+    body: JSON.stringify({
+      routePlanningLocations: { origin: pt(from), destination: pt(to) },
+      traffic: "live",
+      departureDateTime: "now"
+    })
+  });
+  if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+  const j = await r.json();
   const s = j.routes && j.routes[0] && j.routes[0].summary;
-  if (!s) throw new Error("No route returned");
-  return s;
+  if (!s || !s.travelDurationInSeconds) throw new Error("No route returned");
+  // Map v3 field names onto the names the rest of the page uses.
+  return {
+    travelTimeInSeconds: s.travelDurationInSeconds,
+    trafficDelayInSeconds: s.trafficDelayDurationInSeconds || 0,
+    lengthInMeters: s.lengthInMeters,
+    arrivalTime: s.arrivalDateTime
+  };
 }
 async function refreshTraffic() {
   if (!state.tomtomKey) { data.traffic.err = "Add your TomTom key in Settings."; renderTraffic(); return; }
@@ -263,7 +284,7 @@ async function refreshTraffic() {
     data.traffic = { toDIA: a, home: b, err: "", at: Date.now() };
   } catch (e) {
     data.traffic.err = (e.status === 403 || e.status === 401)
-      ? "TomTom rejected the key. Check it in Settings."
+      ? "TomTom rejected the key. Check it in Settings and make sure the Routing API (Orbis v3) is enabled for it."
       : "Traffic lookup failed (" + e.message + ").";
   }
   renderTraffic();
@@ -272,11 +293,17 @@ async function refreshTraffic() {
 /* ---------- flights (AeroDataBox) ---------- */
 const fid = f => f.number + "@" + f.date;
 async function fetchFlight(f) {
-  const url = `https://aerodatabox.p.rapidapi.com/flights/number/${encodeURIComponent(f.number)}/${f.date}` +
+  // API.Market keys are UUIDs; anything else is treated as a RapidAPI key.
+  const isMarket = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(state.rapidKey);
+  const base = isMarket ? "https://prod.api.market/api/v1/aedbx/aerodatabox" : "https://aerodatabox.p.rapidapi.com";
+  const headers = isMarket
+    ? { "x-api-market-key": state.rapidKey }
+    : { "X-RapidAPI-Key": state.rapidKey, "X-RapidAPI-Host": "aerodatabox.p.rapidapi.com" };
+  const url = `${base}/flights/number/${encodeURIComponent(f.number)}/${f.date}` +
     `?dateLocalRole=Departure&withAircraftImage=false&withLocation=false`;
-  const r = await fetch(url, { headers: { "X-RapidAPI-Key": state.rapidKey, "X-RapidAPI-Host": "aerodatabox.p.rapidapi.com" } });
+  const r = await fetch(url, { headers });
   if (r.status === 204 || r.status === 404) throw new Error("No flight found for that number and date");
-  if (r.status === 401 || r.status === 403) throw new Error("RapidAPI key rejected or not subscribed to AeroDataBox");
+  if (r.status === 401 || r.status === 403) throw new Error("AeroDataBox key rejected or not subscribed to the API");
   if (r.status === 429) throw new Error("API quota reached");
   if (!r.ok) throw new Error("Flight API error " + r.status);
   const j = await r.json();
@@ -458,7 +485,7 @@ function renderFlights() {
     const d = data.flights[fid(f)];
     const id = esc(fid(f));
     if (!d) return `<div class="flight"><div class="top"><b>${esc(f.number)} · ${esc(f.date)}</b><button class="link" data-rm="${id}">Remove</button></div>
-      <div class="muted">${state.rapidKey ? "Loading…" : "Add your RapidAPI key in Settings."}</div></div>`;
+      <div class="muted">${state.rapidKey ? "Loading…" : "Add your AeroDataBox key in Settings."}</div></div>`;
     const n = d.raw;
     const err = d.err ? `<div class="err">${esc(d.err)}</div>` : "";
     if (!n) return `<div class="flight"><div class="top"><b>${esc(f.number)} · ${esc(f.date)}</b><button class="link" data-rm="${id}">Remove</button></div>${err}</div>`;
